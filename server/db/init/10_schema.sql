@@ -50,8 +50,10 @@ FROM sensor_readings
 GROUP BY bucket, device_id, sensor_id, metric
 WITH NO DATA;
 
+-- 갱신은 변경(invalidation)된 버킷만 재계산하므로 범위를 넓혀도 비용이 작음.
+-- 7일 = 압축 경계. SQLite 버퍼 재전송 등 늦게 들어온 데이터도 자동 반영됨.
 SELECT add_continuous_aggregate_policy('readings_5m',
-    start_offset      => INTERVAL '1 day',
+    start_offset      => INTERVAL '7 days',
     end_offset        => INTERVAL '5 minutes',
     schedule_interval => INTERVAL '5 minutes');
 
