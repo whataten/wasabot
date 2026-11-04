@@ -23,6 +23,22 @@ Get-Content db/verify.sql -Raw | docker compose exec -T timescaledb psql -U post
 PowerShell 5.1은 stdin을 CP949로 넘기므로 `.sql` 파일에 한글을 넣지 말 것.
 Grafana: http://localhost:3000 (admin / `.env`의 `GRAFANA_ADMIN_PASSWORD`)
 
+## 더미 데이터 생성기
+센서 없이 파이프라인을 검증할 때 씀. `device_id = 'dummy'`로 기록되므로 실제 데이터와 섞이지 않음.
+```bash
+python -m venv .venv
+.venv/Scripts/python -m pip install -r requirements.txt
+
+.venv/Scripts/python tools/dummy_gen.py backfill --days 3          # 과거 3일치
+.venv/Scripts/python tools/dummy_gen.py live                        # 10초마다 실시간
+.venv/Scripts/python tools/dummy_gen.py live --fault stuck          # 장애 주입: stuck|high|low|dropout
+.venv/Scripts/python tools/dummy_gen.py live --fault dropout --fault-metric co2
+.venv/Scripts/python tools/dummy_gen.py purge                       # 더미 데이터 삭제
+```
+연속집계 정책은 최근 1일만 갱신하므로, 그보다 오래된 구간에 넣은 데이터는
+`CALL refresh_continuous_aggregate('readings_5m', 시작, 끝)` 으로 직접 갱신해야 집계에 반영됨
+(생성기 backfill/purge는 자동으로 처리함. 수집기의 SQLite 재전송도 같은 문제가 있음).
+
 ## 접속 정보
 | 용도 | 계정 | 권한 |
 |---|---|---|
