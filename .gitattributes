@@ -1,0 +1,4 @@
+# 컨테이너 안에서 실행되는 스크립트는 CRLF면 깨짐
+*.sh  text eol=lf
+*.sql text eol=lf
+*.yml text eol=lf
