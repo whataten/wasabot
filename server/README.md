@@ -17,6 +17,8 @@
 - stop 은 `collector/stop.flag` 를 만들어 수집기가 스스로 종료하게 함 (Windows 는 다른 창에 Ctrl+C 를 보낼 수 없음).
   20초 안에 안 끝나면 강제 종료
 - stop 은 볼륨을 지우지 않음 (데이터·Grafana 계정·Tailscale 로그인 유지)
+- start 는 매번 Grafana 관리자·조회 계정 비밀번호를 `.env` 값으로 맞춤 → `.env` 를 고치면 stop → start 만 하면 됨
+  (단, `POSTGRES_*`, `COLLECTOR_PASSWORD`, `GRAFANA_DB_PASSWORD` 는 DB 최초 생성 때만 적용되므로 바꾸지 말 것)
 - `.ps1` 실행이 정책으로 막히면 `.cmd` 를 쓰거나 `powershell -ExecutionPolicy Bypass -File .\start.ps1`
 
 ## 기동 / 정지 (docker 명령 직접)
