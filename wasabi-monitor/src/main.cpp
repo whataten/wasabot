@@ -19,7 +19,7 @@ DallasTemperature sensors(&oneWire);
 // ROM ID → metric. 표에 없는 센서는 "temp" 로 보냄 (ROM 확인 후 여기에 추가)
 struct RomMetric { const char* rom; const char* metric; };
 const RomMetric ROM_MAP[] = {
-  {"28E6E7A676250B8E", "water_temp"},
+  {"28E6E7A676250B8E", "water_temperature"},
   // {"28xxxxxxxxxxxxxx", "ambient_temp"},   // 센서 2 (ROM 미확인)
 };
 

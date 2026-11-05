@@ -25,7 +25,7 @@ groups:
                 SELECT device_id, sensor_id, metric, last(value, time) AS value
                 FROM sensor_readings
                 WHERE time > now() - interval '5 minutes'
-                  AND (metric LIKE '%temp' OR metric = 'temp')
+                  AND (metric LIKE '%temp' OR metric LIKE '%temperature')
                 GROUP BY device_id, sensor_id, metric
           - refId: C
             datasourceUid: __expr__
@@ -55,13 +55,13 @@ groups:
               editorMode: code
               rawQuery: true
               format: table
-              # water_temp 는 DS18B20 분해능(0.0625℃)과 수조의 열용량 때문에
+              # 수온(water_temperature)은 DS18B20 분해능(0.0625℃)과 수조의 열용량 때문에
               # 정상이어도 수십 분 같은 값이 나올 수 있어 60분, 나머지는 10분.
               # 창 전체를 덮을 만큼 데이터가 있을 때만 판정 (시작 직후 오탐 방지).
               rawSql: |
                 WITH w AS (
                   SELECT device_id, sensor_id, metric, time, value,
-                         CASE WHEN metric = 'water_temp' THEN interval '60 minutes'
+                         CASE WHEN metric IN ('water_temperature', 'water_temp') THEN interval '60 minutes'
                               ELSE interval '10 minutes' END AS win
                   FROM sensor_readings
                   WHERE time > now() - interval '60 minutes'

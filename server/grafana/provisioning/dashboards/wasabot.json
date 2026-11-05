@@ -22,15 +22,16 @@
           "type": "grafana-postgresql-datasource",
           "uid": "timescaledb"
         },
-        "query": "SELECT DISTINCT device_id FROM sensor_readings WHERE time > now() - interval '30 days' ORDER BY 1",
-        "definition": "device_id (30d)",
+        "query": "SELECT DISTINCT device_id FROM sensor_readings WHERE time > now() - interval '30 days' AND device_id NOT LIKE 'dummy%' AND device_id NOT LIKE 'fake%' ORDER BY 1",
+        "definition": "device_id (30d, 테스트 장치 제외)",
         "refresh": 2,
         "includeAll": false,
         "multi": false,
         "current": {
           "text": "esp32-a",
           "value": "esp32-a"
-        }
+        },
+        "description": "dummy*/fake* 는 더미 생성기·fake_esp32 테스트용이라 목록에서 제외"
       }
     ]
   },
@@ -88,7 +89,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "table",
-          "rawSql": "SELECT last(value, time) AS value FROM sensor_readings\nWHERE device_id = '$device' AND metric = 'water_temp' AND time > now() - interval '1 hour'"
+          "rawSql": "SELECT last(value, time) AS value FROM sensor_readings\nWHERE device_id = '$device' AND metric = 'water_temperature' AND time > now() - interval '1 hour'"
         }
       ],
       "fieldConfig": {
@@ -486,7 +487,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "time_series",
-          "rawSql": "SELECT $__timeGroupAlias(time, $__interval), metric, avg(value) AS value\nFROM sensor_readings\nWHERE $__timeFilter(time) AND device_id = '$device' AND (metric LIKE '%temp' OR metric = 'temp') AND $__interval_ms < 300000\nGROUP BY 1, 2\nUNION ALL\nSELECT $__timeGroupAlias(bucket, $__interval), metric, avg(avg_value) AS value\nFROM readings_5m\nWHERE $__timeFilter(bucket) AND device_id = '$device' AND (metric LIKE '%temp' OR metric = 'temp') AND $__interval_ms >= 300000\nGROUP BY 1, 2\nORDER BY 1"
+          "rawSql": "SELECT $__timeGroupAlias(time, $__interval), metric, avg(value) AS value\nFROM sensor_readings\nWHERE $__timeFilter(time) AND device_id = '$device' AND (metric LIKE '%temp' OR metric LIKE '%temperature') AND $__interval_ms < 300000\nGROUP BY 1, 2\nUNION ALL\nSELECT $__timeGroupAlias(bucket, $__interval), metric, avg(avg_value) AS value\nFROM readings_5m\nWHERE $__timeFilter(bucket) AND device_id = '$device' AND (metric LIKE '%temp' OR metric LIKE '%temperature') AND $__interval_ms >= 300000\nGROUP BY 1, 2\nORDER BY 1"
         }
       ],
       "fieldConfig": {

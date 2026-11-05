@@ -7,7 +7,7 @@ device_id 는 기본 'dummy' 라서 실제 데이터와 섞이지 않고 --purge
 사용 예 (server/ 에서):
   .venv/Scripts/python tools/dummy_gen.py backfill --days 3     # 과거 3일치 일괄 생성
   .venv/Scripts/python tools/dummy_gen.py live                   # 10초마다 실시간 생성
-  .venv/Scripts/python tools/dummy_gen.py live --fault stuck --fault-metric water_temp
+  .venv/Scripts/python tools/dummy_gen.py live --fault stuck --fault-metric water_temperature
   .venv/Scripts/python tools/dummy_gen.py purge                  # 더미 데이터 삭제
 
 장애 주입 (--fault, live 전용, 알림 규칙 검증용):
@@ -68,7 +68,7 @@ class Channel:
 def make_channels() -> list[Channel]:
     # 와사비 적정: 수온 12~14℃, 기온 15~18℃, 습도 높게
     return [
-        Channel("ds18b20-28E6E7A676250B8E", "water_temp",
+        Channel("ds18b20-28E6E7A676250B8E", "water_temperature",
                 13.0, 0.6, 16, 0.3, 0.03, 0.0625),
         Channel("ds18b20-dummy2", "ambient_temp",          # 외기 (박스 밖)
                 20.0, 4.0, 15, 1.0, 0.05, 0.0625),
@@ -231,7 +231,7 @@ def main() -> None:
     lv.add_argument("--interval", type=float, default=10, help="샘플 간격(초)")
     lv.add_argument("--seed", type=int, default=None)
     lv.add_argument("--fault", choices=["stuck", "high", "low", "dropout"])
-    lv.add_argument("--fault-metric", default="water_temp")
+    lv.add_argument("--fault-metric", default="water_temperature")
 
     sub.add_parser("purge", help="해당 device 의 더미 데이터 삭제")
 
