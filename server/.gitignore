@@ -2,3 +2,4 @@
 .venv/
 __pycache__/
 collector/buffer.db*
+collector/stop.flag

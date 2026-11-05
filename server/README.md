@@ -4,7 +4,22 @@
 1. Docker Desktop 설치 (WSL 2 backend), 재부팅
 2. `.env.example` → `.env` 복사 후 비밀번호 변경 (이미 있으면 생략)
 
-## 기동 / 정지
+## 시작 / 종료 (평소에는 이것만)
+`server/` 에서 실행. 탐색기에서 `start.cmd` / `stop.cmd` 더블클릭도 가능.
+```powershell
+.\start.ps1                 # Docker 엔진 확인(꺼져 있으면 실행) → 컨테이너 3개 → DB healthy 대기 → 수집기
+.\start.ps1 -Port COM4      # 포트 지정 (기본 COM3, device esp32-a)
+.\start.ps1 -NoCollector    # 컨테이너만
+.\stop.ps1                  # 수집기 정상 종료(남은 데이터 저장) → docker compose down
+.\stop.ps1 -KeepDocker      # 수집기만 종료 (펌웨어 업로드 전 등)
+```
+- 수집기는 start 창에서 실행됨. 그 창에서 Ctrl+C 하면 수집기만 꺼지고 컨테이너는 유지
+- stop 은 `collector/stop.flag` 를 만들어 수집기가 스스로 종료하게 함 (Windows 는 다른 창에 Ctrl+C 를 보낼 수 없음).
+  20초 안에 안 끝나면 강제 종료
+- stop 은 볼륨을 지우지 않음 (데이터·Grafana 계정·Tailscale 로그인 유지)
+- `.ps1` 실행이 정책으로 막히면 `.cmd` 를 쓰거나 `powershell -ExecutionPolicy Bypass -File .\start.ps1`
+
+## 기동 / 정지 (docker 명령 직접)
 ```bash
 docker compose up -d          # 기동
 docker compose ps             # 상태 (timescaledb: healthy)
@@ -52,7 +67,7 @@ ESP32 → USB 시리얼 → 10초마다 일괄 INSERT. DB가 죽어 있으면 `c
 
 ### 시리얼 프로토콜 v1 (펌웨어가 출력해야 하는 형식)
 ```
-R,<sensor_id>,<metric>,<value>     측정값    R,ds18b20-28E6E7A676250B8E,water_temp,12.94
+R,<sensor_id>,<metric>,<value>     측정값    R,ds18b20-28E6E7A676250B8E,water_temperature,12.94
 E,<sensor_id>,<kind>,<message>     센서 오류  E,scd30,read_fail,data not ready
 B,<fw_version>                     부팅      B,0.2.0
 ```
@@ -83,6 +98,26 @@ B,<fw_version>                     부팅      B,0.2.0
   (형식은 `alerting/notify.yml` 의 템플릿, 같은 장치·규칙은 한 메시지로 묶임)
 - 테스트: `tools/dummy_gen.py --device dummy-x live --fault high` 등 → 1~2분 뒤 발송.
   끝나면 `--device dummy-x purge`
+
+## 원격 접속 (Tailscale)
+`docker compose up -d` 하면 tailscale 컨테이너가 tailnet 에 `wasabot` 장치로 참가해
+**https://wasabot.tail4c292a.ts.net** → Grafana 로 연결함. `stop`/`down` 하면 같이 닫힘.
+- tailnet 에 초대된 기기(Tailscale 앱 로그인)에서만 접속 가능. funnel(인터넷 공개)은 꺼 둠
+- Grafana 만 전달하고 DB(5432)는 전달하지 않음
+- 모든 컨테이너 `restart: "no"` → PC 재부팅 후 자동으로 켜지지 않음 (`docker compose up -d` 필요)
+
+처음 설정 / 장치를 새로 등록할 때:
+1. Tailscale 관리 콘솔 DNS 에서 MagicDNS, HTTPS Certificates 켜기
+2. Settings → Keys 에서 auth key 발급 (Reusable·Ephemeral 끔) → `.env` 의 `TS_AUTHKEY`
+   - 링크 로그인은 컨테이너가 60초만 기다리고 종료되므로 auth key 를 쓸 것
+3. `docker compose up -d` → Machines 에서 `wasabot` 의 Disable key expiry
+4. 인증 상태는 `tailscale-state` 볼륨에 저장됨. `down -v` 하면 지워지므로 1~3 다시 필요
+
+팀 공유 조회 계정: `.venv/Scripts/python tools/grafana_setup.py`
+- `.env` 의 `GRAFANA_VIEWER_USER` / `GRAFANA_VIEWER_PASSWORD` 로 Viewer 계정 생성 (없으면 비밀번호 자동 생성)
+- 로그인하면 홈으로 '와사비 계측' 대시보드가 바로 열림
+- 대시보드 조회만 가능. 대시보드·알림·사용자 수정 불가 (데이터소스 설정은 보이지만 비밀번호는 안 보임)
+- 비밀번호를 바꾸려면 `.env` 값을 고치고 스크립트를 다시 실행. Grafana 볼륨을 새로 만든 뒤에도 다시 실행
 
 ## 접속 정보
 | 용도 | 계정 | 권한 |

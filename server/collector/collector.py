@@ -1,7 +1,7 @@
 """ESP32 시리얼 수집기: 시리얼 → (10초 버퍼) → TimescaleDB, DB 장애 시 SQLite 임시 저장.
 
 시리얼 프로토콜 v1 (한 줄 = 한 메시지, 쉼표 구분, 그 외 줄은 무시)
-  R,<sensor_id>,<metric>,<value>      측정값      예) R,ds18b20-28E6E7A676250B8E,water_temp,12.94
+  R,<sensor_id>,<metric>,<value>      측정값      예) R,ds18b20-28E6E7A676250B8E,water_temperature,12.94
   E,<sensor_id>,<kind>,<message>      센서 오류    예) E,scd30,read_fail,not ready
                                       (같은 줄은 --error-repeat 간격으로만 기록)
   B,<fw_version>                      부팅 알림    예) B,0.2.0
@@ -44,6 +44,11 @@ VALID_RANGE = {
 }
 TEMP_RANGE = (-55.0, 125.0)                 # DS18B20 / SHT31 측정 범위
 DS18B20_SENTINELS = {-127.0, 85.0}
+
+
+def is_temperature(metric: str) -> bool:
+    # 'water_temperature', 'air_temp', 'temp' 등. Grafana 쿼리의 '%temp' / '%temperature' 와 같은 규칙
+    return metric.endswith(("temp", "temperature"))
 
 INSERT_READING = """
 INSERT INTO sensor_readings (time, device_id, sensor_id, metric, value)
@@ -132,6 +137,9 @@ class Collector:
         self.silent_logged = False
         self.stats = {"lines": 0, "readings": 0, "ignored": 0, "rejected": 0}
         self.running = True
+        # stop.ps1 이 이 파일을 만들면 남은 데이터를 저장하고 종료 (Windows 에선 다른 창에 Ctrl+C 를 못 보냄)
+        self.stop_file = Path(args.stop_file)
+        self.stop_file.unlink(missing_ok=True)
 
     # ---------- 이벤트
     def event(self, kind: str, message: str = "", level: str = "info",
@@ -234,7 +242,7 @@ class Collector:
         if sensor_id.startswith("ds18b20") and value in DS18B20_SENTINELS:
             problem = f"sentinel {value:g} (disconnected or not converted)"
         else:
-            lo, hi = VALID_RANGE.get(metric, TEMP_RANGE if metric.endswith("_temp")
+            lo, hi = VALID_RANGE.get(metric, TEMP_RANGE if is_temperature(metric)
                                      else (-math.inf, math.inf))
             if not lo <= value <= hi:
                 problem = f"out of range {value:g} (valid {lo:g}..{hi:g})"
@@ -321,6 +329,10 @@ class Collector:
         self.event("collector_start", self.args.port)
         last_stats = time.monotonic()
         while self.running:
+            if self.stop_file.exists():
+                log.info("stop requested via %s", self.stop_file.name)
+                self.stop_file.unlink(missing_ok=True)
+                break
             self.read_line()
             now = time.monotonic()
             if now >= self.next_flush:
@@ -352,6 +364,8 @@ def main() -> None:
     p.add_argument("--db-port", type=int, default=5432)
     p.add_argument("--db-retry", type=float, default=30, help="DB 장애 시 재접속 간격(초)")
     p.add_argument("--buffer", default=str(SERVER_DIR / "collector" / "buffer.db"))
+    p.add_argument("--stop-file", default=str(SERVER_DIR / "collector" / "stop.flag"),
+                   help="이 파일이 생기면 정상 종료 (stop.ps1 이 사용)")
     p.add_argument("-v", "--verbose", action="store_true")
     args = p.parse_args()
 
