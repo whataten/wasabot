@@ -34,7 +34,7 @@ def session(conn: socket.socket, args, rng: random.Random) -> None:
         now = datetime.now(timezone.utc)
         for i, c in enumerate(chans):
             v = c.sample(now, rng, args.interval)
-            if args.unplug == 2 and c.metric == "ambient_temp":
+            if args.unplug == 2 and c.metric == "ambient_temperature":
                 v = -127.0
             send(f"R,{c.sensor_id},{c.metric},{v:.4f}")
         n += 1

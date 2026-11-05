@@ -70,9 +70,9 @@ def make_channels() -> list[Channel]:
     return [
         Channel("ds18b20-28E6E7A676250B8E", "water_temperature",
                 13.0, 0.6, 16, 0.3, 0.03, 0.0625),
-        Channel("ds18b20-dummy2", "ambient_temp",          # 외기 (박스 밖)
+        Channel("ds18b20-dummy2", "ambient_temperature",          # 외기 (박스 밖)
                 20.0, 4.0, 15, 1.0, 0.05, 0.0625),
-        Channel("sht31", "air_temp",                       # 박스 내부
+        Channel("sht31", "air_temperature",                       # 박스 내부
                 16.0, 1.5, 16, 0.5, 0.05, 0.01),
         Channel("sht31", "humidity",
                 78.0, -6.0, 16, 2.0, 0.3, 0.01, lo=0, hi=100),

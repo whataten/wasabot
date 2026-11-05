@@ -158,7 +158,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "table",
-          "rawSql": "SELECT last(value, time) AS value FROM sensor_readings\nWHERE device_id = '$device' AND metric = 'air_temp' AND time > now() - interval '1 hour'"
+          "rawSql": "SELECT last(value, time) AS value FROM sensor_readings\nWHERE device_id = '$device' AND metric = 'air_temperature' AND time > now() - interval '1 hour'"
         }
       ],
       "fieldConfig": {
@@ -353,7 +353,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "table",
-          "rawSql": "SELECT last(value, time) AS value FROM sensor_readings\nWHERE device_id = '$device' AND metric = 'ambient_temp' AND time > now() - interval '1 hour'"
+          "rawSql": "SELECT last(value, time) AS value FROM sensor_readings\nWHERE device_id = '$device' AND metric = 'ambient_temperature' AND time > now() - interval '1 hour'"
         }
       ],
       "fieldConfig": {
