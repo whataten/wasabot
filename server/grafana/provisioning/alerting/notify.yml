@@ -2,8 +2,8 @@ apiVersion: 1
 
 # 메시지 형식 (Discord)
 #   🚨 온도 범위 이탈 · esp32-a
-#   • esp32-a water_temp = 45℃ (허용 0~40℃)
-#   [대시보드 열기](http://localhost:3000/d/wasabot-main)
+#   • esp32-a water_temperature = 45℃ (허용 0~40℃)
+#   [대시보드 열기](<GRAFANA_ROOT_URL>/d/wasabot-main)   ← .ExternalURL = GF_SERVER_ROOT_URL
 templates:
   - orgId: 1
     name: wasabot
@@ -19,7 +19,7 @@ templates:
       {{ end }}해결됨:
       {{ range .Alerts.Resolved }}• {{ .Labels.device_id }} {{ .Labels.metric }} ({{ .Labels.sensor_id }})
       {{ end }}{{ end -}}
-      [대시보드 열기](http://localhost:3000/d/wasabot-main?var-device={{ .CommonLabels.device_id }})
+      [대시보드 열기]({{ .ExternalURL }}d/wasabot-main?var-device={{ .CommonLabels.device_id }})
       {{- end }}
 
 contactPoints:
