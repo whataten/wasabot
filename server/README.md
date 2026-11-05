@@ -66,6 +66,24 @@ B,<fw_version>                     부팅      B,0.2.0
 .venv/Scripts/python tools/dummy_gen.py --device fake purge    # 정리
 ```
 
+## 대시보드 · 알림
+파일로 provisioning 되므로 컨테이너를 다시 만들어도 유지됨.
+- 대시보드: http://localhost:3000/d/wasabot-main (`grafana/provisioning/dashboards/wasabot.json`)
+  - 상단 `장치` 드롭다운으로 device 선택. 짧은 구간은 원본, 긴 구간(간격 5분 이상)은 `readings_5m` 사용
+  - warn/error 이벤트는 그래프 위에 주황색 주석으로 표시
+- 알림 규칙: `grafana/provisioning/alerting/rules.yml` (1분마다 평가)
+
+| 규칙 | 조건 | 비고 |
+|---|---|---|
+| 온도 범위 이탈 | `*_temp` 최근값 < 0℃ 또는 > 40℃ | 1분 지속 시 발송 |
+| 센서 값 고정 | 구간 내 max − min = 0 | 수온 60분, 그 외 10분 |
+| 데이터 결측 | 마지막 수신 후 2분 초과 | 최근 1시간 안에 들어온 시계열만 |
+
+- Discord: `.env` 의 `DISCORD_WEBHOOK_URL` 에 웹후크 URL 을 넣고 `docker compose up -d grafana`
+  (형식은 `alerting/notify.yml` 의 템플릿, 같은 장치·규칙은 한 메시지로 묶임)
+- 테스트: `tools/dummy_gen.py --device dummy-x live --fault high` 등 → 1~2분 뒤 발송.
+  끝나면 `--device dummy-x purge`
+
 ## 접속 정보
 | 용도 | 계정 | 권한 |
 |---|---|---|

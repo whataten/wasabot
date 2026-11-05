@@ -1,0 +1,126 @@
+apiVersion: 1
+
+# 모든 규칙은 SQL이 (device_id, sensor_id, metric, value) 를 반환하고,
+# 문자열 컬럼은 라벨이 되어 시계열(센서·항목)별로 따로 알림이 뜬다.
+groups:
+  - orgId: 1
+    name: 센서
+    folder: 와사비
+    interval: 1m
+    rules:
+      # ------------------------------------------------------------ 1. 온도 범위
+      - uid: temp-out-of-range
+        title: 온도 범위 이탈
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: timescaledb
+            model:
+              refId: A
+              editorMode: code
+              rawQuery: true
+              format: table
+              rawSql: |
+                SELECT device_id, sensor_id, metric, last(value, time) AS value
+                FROM sensor_readings
+                WHERE time > now() - interval '5 minutes'
+                  AND (metric LIKE '%temp' OR metric = 'temp')
+                GROUP BY device_id, sensor_id, metric
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: math
+              expression: "$A < 0 || $A > 40"
+        noDataState: OK
+        execErrState: Error
+        for: 1m          # 순간 튐 1회로는 안 울리게, 2회 연속(약 1분) 이탈 시 발송
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.device_id }} {{ $labels.metric }} = {{ $values.A.Value }}℃ (허용 0~40℃)"
+          description: "센서 {{ $labels.sensor_id }} 값이 범위를 벗어났습니다."
+
+      # ------------------------------------------------------------ 2. 값 고정
+      - uid: value-stuck
+        title: 센서 값 고정
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 3600, to: 0 }
+            datasourceUid: timescaledb
+            model:
+              refId: A
+              editorMode: code
+              rawQuery: true
+              format: table
+              # water_temp 는 DS18B20 분해능(0.0625℃)과 수조의 열용량 때문에
+              # 정상이어도 수십 분 같은 값이 나올 수 있어 60분, 나머지는 10분.
+              # 창 전체를 덮을 만큼 데이터가 있을 때만 판정 (시작 직후 오탐 방지).
+              rawSql: |
+                WITH w AS (
+                  SELECT device_id, sensor_id, metric, time, value,
+                         CASE WHEN metric = 'water_temp' THEN interval '60 minutes'
+                              ELSE interval '10 minutes' END AS win
+                  FROM sensor_readings
+                  WHERE time > now() - interval '60 minutes'
+                )
+                SELECT device_id, sensor_id, metric,
+                       max(value) - min(value) AS value
+                FROM w
+                WHERE time > now() - win
+                GROUP BY device_id, sensor_id, metric, win
+                HAVING count(*) >= 10
+                   AND max(time) - min(time) >= win * 0.9
+                   AND max(time) > now() - interval '2 minutes'
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: math
+              expression: "$A == 0"
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.device_id }} {{ $labels.metric }} 값이 변하지 않음"
+          description: "센서 {{ $labels.sensor_id }} 의 값이 판정 구간(수온 60분, 그 외 10분) 동안 그대로입니다. 센서 고장이나 통신 이상을 확인하세요."
+
+      # ------------------------------------------------------------ 3. 결측
+      - uid: data-missing
+        title: 데이터 결측
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 3600, to: 0 }
+            datasourceUid: timescaledb
+            model:
+              refId: A
+              editorMode: code
+              rawQuery: true
+              format: table
+              # 최근 1시간 안에 들어온 적 있는 시계열만 감시.
+              # (PC가 꺼져 있던 동안의 결측까지 알리지는 않음)
+              rawSql: |
+                SELECT device_id, sensor_id, metric,
+                       extract(epoch FROM now() - max(time))::float8 AS value
+                FROM sensor_readings
+                WHERE time > now() - interval '1 hour'
+                GROUP BY device_id, sensor_id, metric
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: math
+              expression: "$A > 120"
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.device_id }} {{ $labels.metric }} 수신 끊김 ({{ printf \"%.0f\" $values.A.Value }}초)"
+          description: "센서 {{ $labels.sensor_id }} 에서 2분 넘게 데이터가 들어오지 않았습니다."

@@ -1,0 +1,13 @@
+apiVersion: 1
+
+providers:
+  - name: wasabot
+    folder: 와사비
+    type: file
+    # UI에서 수정해도 되지만 재시작 시 이 파일 기준으로 되돌아감.
+    # UI에서 고친 걸 남기려면 Export → JSON 을 wasabot.json 에 덮어쓰기.
+    allowUiUpdates: true
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/provisioning/dashboards
+      foldersFromFilesStructure: false

@@ -1,0 +1,44 @@
+apiVersion: 1
+
+# 메시지 형식 (Discord)
+#   🚨 온도 범위 이탈 · esp32-a
+#   • esp32-a water_temp = 45℃ (허용 0~40℃)
+#   [대시보드 열기](http://localhost:3000/d/wasabot-main)
+templates:
+  - orgId: 1
+    name: wasabot
+    template: |
+      {{ define "wasabot.title" -}}
+      {{ if eq .Status "resolved" }}✅{{ else if eq .CommonLabels.severity "critical" }}🚨{{ else }}⚠️{{ end }} {{ .CommonLabels.alertname }}{{ if .CommonLabels.device_id }} · {{ .CommonLabels.device_id }}{{ end }}
+      {{- end }}
+
+      {{ define "wasabot.message" -}}
+      {{ range .Alerts.Firing }}• {{ .Annotations.summary }}
+      {{ end -}}
+      {{ if .Alerts.Resolved }}{{ if .Alerts.Firing }}
+      {{ end }}해결됨:
+      {{ range .Alerts.Resolved }}• {{ .Labels.device_id }} {{ .Labels.metric }} ({{ .Labels.sensor_id }})
+      {{ end }}{{ end -}}
+      [대시보드 열기](http://localhost:3000/d/wasabot-main?var-device={{ .CommonLabels.device_id }})
+      {{- end }}
+
+contactPoints:
+  - orgId: 1
+    name: discord
+    receivers:
+      - uid: discord-main
+        type: discord
+        settings:
+          url: ${DISCORD_WEBHOOK_URL}     # server/.env 에 설정
+          title: '{{ template "wasabot.title" . }}'
+          message: '{{ template "wasabot.message" . }}'
+          use_discord_username: false
+        disableResolveMessage: false
+
+policies:
+  - orgId: 1
+    receiver: discord
+    group_by: [alertname, device_id]
+    group_wait: 30s         # 첫 알림 전 대기 (같은 장치의 여러 센서를 한 메시지로 묶음)
+    group_interval: 5m      # 같은 그룹에 새 알림이 추가될 때 최소 간격
+    repeat_interval: 4h     # 해결 안 된 알림 재발송 간격
