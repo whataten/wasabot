@@ -4,7 +4,7 @@
 정상 측정값 사이사이에 부팅 쓰레기·디버그 출력·DS18B20 -127·깨진 줄을 섞어 보냄.
 
   .venv/Scripts/python tools/fake_esp32.py                 # 2초 간격
-  .venv/Scripts/python tools/fake_esp32.py --unplug 2      # 2번째 DS18B20 을 뽑은 상태(-127)
+  .venv/Scripts/python tools/fake_esp32.py --unplug        # 수온 DS18B20 을 뽑은 상태(-127)
 """
 
 from __future__ import annotations
@@ -34,12 +34,12 @@ def session(conn: socket.socket, args, rng: random.Random) -> None:
         now = datetime.now(timezone.utc)
         for i, c in enumerate(chans):
             v = c.sample(now, rng, args.interval)
-            if args.unplug == 2 and c.metric == "ambient_temperature":
+            if args.unplug and c.sensor_id.startswith("ds18b20"):
                 v = -127.0
             send(f"R,{c.sensor_id},{c.metric},{v:.4f}")
         n += 1
         if n % 5 == 0:
-            send("R,sht31,humidity,abc")                    # 깨진 값 (거부돼야 함)
+            send("R,sht31,ambient_humidity,abc")                    # 깨진 값 (거부돼야 함)
             send("E,scd30,read_fail,data not ready")        # 센서 오류 이벤트
         time.sleep(args.interval)
 
@@ -49,7 +49,7 @@ def main() -> None:
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--port", type=int, default=7777)
     p.add_argument("--interval", type=float, default=2)
-    p.add_argument("--unplug", type=int, choices=[2], help="2번째 DS18B20 을 -127 로")
+    p.add_argument("--unplug", action="store_true", help="수온 DS18B20 을 -127 로 (미연결 흉내)")
     args = p.parse_args()
     rng = random.Random()
 

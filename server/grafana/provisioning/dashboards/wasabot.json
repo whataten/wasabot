@@ -139,7 +139,8 @@
         "y": 0,
         "w": 4,
         "h": 4
-      }
+      },
+      "description": "DS18B20"
     },
     {
       "type": "stat",
@@ -206,13 +207,14 @@
       "gridPos": {
         "x": 4,
         "y": 0,
-        "w": 4,
+        "w": 3,
         "h": 4
-      }
+      },
+      "description": "SCD30 (재배 박스 안)"
     },
     {
       "type": "stat",
-      "title": "습도",
+      "title": "실내 습도",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "timescaledb"
@@ -227,7 +229,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "table",
-          "rawSql": "SELECT last(value, time) AS value FROM sensor_readings\nWHERE device_id = '$device' AND metric = 'humidity' AND time > now() - interval '1 hour'"
+          "rawSql": "SELECT last(value, time) AS value FROM sensor_readings\nWHERE device_id = '$device' AND metric = 'air_humidity' AND time > now() - interval '1 hour'"
         }
       ],
       "fieldConfig": {
@@ -265,11 +267,12 @@
       },
       "id": 3,
       "gridPos": {
-        "x": 8,
+        "x": 7,
         "y": 0,
-        "w": 4,
+        "w": 3,
         "h": 4
-      }
+      },
+      "description": "SCD30 (재배 박스 안)"
     },
     {
       "type": "stat",
@@ -330,15 +333,16 @@
       },
       "id": 4,
       "gridPos": {
-        "x": 12,
+        "x": 10,
         "y": 0,
         "w": 4,
         "h": 4
-      }
+      },
+      "description": "SCD30 (재배 박스 안)"
     },
     {
       "type": "stat",
-      "title": "외기",
+      "title": "외기 온도",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "timescaledb"
@@ -399,11 +403,74 @@
       },
       "id": 5,
       "gridPos": {
-        "x": 16,
+        "x": 14,
         "y": 0,
-        "w": 4,
+        "w": 3,
         "h": 4
-      }
+      },
+      "description": "SHT31 (박스 밖)"
+    },
+    {
+      "type": "stat",
+      "title": "외기 습도",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "timescaledb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "timescaledb"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT last(value, time) AS value FROM sensor_readings\nWHERE device_id = '$device' AND metric = 'ambient_humidity' AND time > now() - interval '1 hour'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "humidity",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "orange",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 60
+              }
+            ]
+          },
+          "noValue": "없음 (1시간)"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "id": 11,
+      "gridPos": {
+        "x": 17,
+        "y": 0,
+        "w": 3,
+        "h": 4
+      },
+      "description": "SHT31 (박스 밖)"
     },
     {
       "type": "stat",
@@ -487,7 +554,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "time_series",
-          "rawSql": "SELECT $__timeGroupAlias(time, $__interval), metric, avg(value) AS value\nFROM sensor_readings\nWHERE $__timeFilter(time) AND device_id = '$device' AND (metric LIKE '%temp' OR metric LIKE '%temperature') AND $__interval_ms < 300000\nGROUP BY 1, 2\nUNION ALL\nSELECT $__timeGroupAlias(bucket, $__interval), metric, avg(avg_value) AS value\nFROM readings_5m\nWHERE $__timeFilter(bucket) AND device_id = '$device' AND (metric LIKE '%temp' OR metric LIKE '%temperature') AND $__interval_ms >= 300000\nGROUP BY 1, 2\nORDER BY 1"
+          "rawSql": "SELECT $__timeGroupAlias(time, $__interval), CASE metric WHEN 'water_temperature' THEN '수온' WHEN 'air_temperature' THEN '실내 기온' WHEN 'ambient_temperature' THEN '외기 온도' WHEN 'air_humidity' THEN '실내 습도' WHEN 'ambient_humidity' THEN '외기 습도' WHEN 'co2' THEN 'CO2' ELSE metric END AS metric, avg(value) AS value\nFROM sensor_readings\nWHERE $__timeFilter(time) AND device_id = '$device' AND (metric LIKE '%temp' OR metric LIKE '%temperature') AND $__interval_ms < 300000\nGROUP BY 1, 2\nUNION ALL\nSELECT $__timeGroupAlias(bucket, $__interval), CASE metric WHEN 'water_temperature' THEN '수온' WHEN 'air_temperature' THEN '실내 기온' WHEN 'ambient_temperature' THEN '외기 온도' WHEN 'air_humidity' THEN '실내 습도' WHEN 'ambient_humidity' THEN '외기 습도' WHEN 'co2' THEN 'CO2' ELSE metric END AS metric, avg(avg_value) AS value\nFROM readings_5m\nWHERE $__timeFilter(bucket) AND device_id = '$device' AND (metric LIKE '%temp' OR metric LIKE '%temperature') AND $__interval_ms >= 300000\nGROUP BY 1, 2\nORDER BY 1"
         }
       ],
       "fieldConfig": {
@@ -543,7 +610,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "time_series",
-          "rawSql": "SELECT $__timeGroupAlias(time, $__interval), metric, avg(value) AS value\nFROM sensor_readings\nWHERE $__timeFilter(time) AND device_id = '$device' AND metric = 'humidity' AND $__interval_ms < 300000\nGROUP BY 1, 2\nUNION ALL\nSELECT $__timeGroupAlias(bucket, $__interval), metric, avg(avg_value) AS value\nFROM readings_5m\nWHERE $__timeFilter(bucket) AND device_id = '$device' AND metric = 'humidity' AND $__interval_ms >= 300000\nGROUP BY 1, 2\nORDER BY 1"
+          "rawSql": "SELECT $__timeGroupAlias(time, $__interval), CASE metric WHEN 'water_temperature' THEN '수온' WHEN 'air_temperature' THEN '실내 기온' WHEN 'ambient_temperature' THEN '외기 온도' WHEN 'air_humidity' THEN '실내 습도' WHEN 'ambient_humidity' THEN '외기 습도' WHEN 'co2' THEN 'CO2' ELSE metric END AS metric, avg(value) AS value\nFROM sensor_readings\nWHERE $__timeFilter(time) AND device_id = '$device' AND metric LIKE '%humidity' AND $__interval_ms < 300000\nGROUP BY 1, 2\nUNION ALL\nSELECT $__timeGroupAlias(bucket, $__interval), CASE metric WHEN 'water_temperature' THEN '수온' WHEN 'air_temperature' THEN '실내 기온' WHEN 'ambient_temperature' THEN '외기 온도' WHEN 'air_humidity' THEN '실내 습도' WHEN 'ambient_humidity' THEN '외기 습도' WHEN 'co2' THEN 'CO2' ELSE metric END AS metric, avg(avg_value) AS value\nFROM readings_5m\nWHERE $__timeFilter(bucket) AND device_id = '$device' AND metric LIKE '%humidity' AND $__interval_ms >= 300000\nGROUP BY 1, 2\nORDER BY 1"
         }
       ],
       "fieldConfig": {
@@ -601,7 +668,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "time_series",
-          "rawSql": "SELECT $__timeGroupAlias(time, $__interval), metric, avg(value) AS value\nFROM sensor_readings\nWHERE $__timeFilter(time) AND device_id = '$device' AND metric = 'co2' AND $__interval_ms < 300000\nGROUP BY 1, 2\nUNION ALL\nSELECT $__timeGroupAlias(bucket, $__interval), metric, avg(avg_value) AS value\nFROM readings_5m\nWHERE $__timeFilter(bucket) AND device_id = '$device' AND metric = 'co2' AND $__interval_ms >= 300000\nGROUP BY 1, 2\nORDER BY 1"
+          "rawSql": "SELECT $__timeGroupAlias(time, $__interval), CASE metric WHEN 'water_temperature' THEN '수온' WHEN 'air_temperature' THEN '실내 기온' WHEN 'ambient_temperature' THEN '외기 온도' WHEN 'air_humidity' THEN '실내 습도' WHEN 'ambient_humidity' THEN '외기 습도' WHEN 'co2' THEN 'CO2' ELSE metric END AS metric, avg(value) AS value\nFROM sensor_readings\nWHERE $__timeFilter(time) AND device_id = '$device' AND metric = 'co2' AND $__interval_ms < 300000\nGROUP BY 1, 2\nUNION ALL\nSELECT $__timeGroupAlias(bucket, $__interval), CASE metric WHEN 'water_temperature' THEN '수온' WHEN 'air_temperature' THEN '실내 기온' WHEN 'ambient_temperature' THEN '외기 온도' WHEN 'air_humidity' THEN '실내 습도' WHEN 'ambient_humidity' THEN '외기 습도' WHEN 'co2' THEN 'CO2' ELSE metric END AS metric, avg(avg_value) AS value\nFROM readings_5m\nWHERE $__timeFilter(bucket) AND device_id = '$device' AND metric = 'co2' AND $__interval_ms >= 300000\nGROUP BY 1, 2\nORDER BY 1"
         }
       ],
       "fieldConfig": {

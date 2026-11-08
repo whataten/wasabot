@@ -78,7 +78,7 @@ B,<fw_version>                     부팅      B,0.2.0
 
 ### 하드웨어 없이 테스트
 ```bash
-.venv/Scripts/python tools/fake_esp32.py                       # 터미널 1 (--unplug 2 : DS18B20 -127 흉내)
+.venv/Scripts/python tools/fake_esp32.py                       # 터미널 1 (--unplug : DS18B20 -127 흉내)
 .venv/Scripts/python collector/collector.py --port socket://127.0.0.1:7777 --device fake   # 터미널 2
 .venv/Scripts/python tools/dummy_gen.py --device fake purge    # 정리
 ```

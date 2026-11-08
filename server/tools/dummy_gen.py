@@ -66,18 +66,22 @@ class Channel:
 
 
 def make_channels() -> list[Channel]:
-    # 와사비 적정: 수온 12~14℃, 기온 15~18℃, 습도 높게
+    # 실제 펌웨어와 같은 sensor_id·metric. 와사비 적정: 수온 12~14℃, 기온 15~18℃, 습도 높게
     return [
         Channel("ds18b20-28E6E7A676250B8E", "water_temperature",
                 13.0, 0.6, 16, 0.3, 0.03, 0.0625),
-        Channel("ds18b20-dummy2", "ambient_temperature",          # 외기 (박스 밖)
-                20.0, 4.0, 15, 1.0, 0.05, 0.0625),
-        Channel("sht31", "air_temperature",                       # 박스 내부
+        # 실내(박스 안) — SCD30
+        Channel("scd30", "air_temperature",
                 16.0, 1.5, 16, 0.5, 0.05, 0.01),
-        Channel("sht31", "humidity",
+        Channel("scd30", "air_humidity",
                 78.0, -6.0, 16, 2.0, 0.3, 0.01, lo=0, hi=100),
         Channel("scd30", "co2",
                 480.0, 60.0, 4, 20.0, 8.0, 1.0, lo=400),
+        # 외기(박스 밖) — SHT31
+        Channel("sht31", "ambient_temperature",
+                20.0, 4.0, 15, 1.0, 0.05, 0.01),
+        Channel("sht31", "ambient_humidity",
+                55.0, -10.0, 15, 3.0, 0.3, 0.01, lo=0, hi=100),
     ]
 
 

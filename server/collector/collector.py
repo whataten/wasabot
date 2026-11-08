@@ -38,17 +38,26 @@ log = logging.getLogger("collector")
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,64}$")
 # metric 별 물리적으로 가능한 범위 (센서 사양 기준). 밖이면 오류로 취급.
-VALID_RANGE = {
-    "humidity": (0.0, 100.0),
-    "co2": (0.0, 40000.0),
-}
-TEMP_RANGE = (-55.0, 125.0)                 # DS18B20 / SHT31 측정 범위
+# 이름 끝부분으로 판단: Grafana 쿼리의 '%temperature' / '%humidity' 와 같은 규칙
+TEMP_RANGE = (-55.0, 125.0)                 # DS18B20 / SHT31 / SCD30 측정 범위 포함
+HUMIDITY_RANGE = (0.0, 100.0)
+CO2_RANGE = (0.0, 40000.0)                  # SCD30 측정 범위
 DS18B20_SENTINELS = {-127.0, 85.0}
 
 
 def is_temperature(metric: str) -> bool:
-    # 'water_temperature', 'air_temp', 'temp' 등. Grafana 쿼리의 '%temp' / '%temperature' 와 같은 규칙
+    # 'water_temperature', 'air_temp', 'temp' 등
     return metric.endswith(("temp", "temperature"))
+
+
+def valid_range(metric: str) -> tuple[float, float]:
+    if is_temperature(metric):
+        return TEMP_RANGE
+    if metric.endswith("humidity"):         # air_humidity, ambient_humidity, humidity
+        return HUMIDITY_RANGE
+    if metric.endswith("co2"):
+        return CO2_RANGE
+    return (-math.inf, math.inf)
 
 INSERT_READING = """
 INSERT INTO sensor_readings (time, device_id, sensor_id, metric, value)
@@ -242,8 +251,7 @@ class Collector:
         if sensor_id.startswith("ds18b20") and value in DS18B20_SENTINELS:
             problem = f"sentinel {value:g} (disconnected or not converted)"
         else:
-            lo, hi = VALID_RANGE.get(metric, TEMP_RANGE if is_temperature(metric)
-                                     else (-math.inf, math.inf))
+            lo, hi = valid_range(metric)
             if not lo <= value <= hi:
                 problem = f"out of range {value:g} (valid {lo:g}..{hi:g})"
 
