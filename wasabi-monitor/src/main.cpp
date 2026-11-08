@@ -20,8 +20,9 @@
 #include "sensor.h"
 #include "sensors/ds18b20_sensor.h"
 #include "sensors/sht31_sensor.h"
+#include "sensors/scd30_sensor.h"
 
-#define FW_VERSION "0.4.0"
+#define FW_VERSION "0.5.0"
 
 // =============================================================================
 // [핀맵]
@@ -30,7 +31,7 @@ constexpr uint8_t PIN_ONE_WIRE = 4;        // DS18B20 (터미널블록 모듈에
 
 constexpr uint8_t I2C0_SDA = 21;           // Wire  : SHT31-D
 constexpr uint8_t I2C0_SCL = 22;
-constexpr uint8_t I2C1_SDA = 18;           // Wire1 : SCD30 전용 (예정)
+constexpr uint8_t I2C1_SDA = 18;           // Wire1 : SCD30 전용
 constexpr uint8_t I2C1_SCL = 19;           //   클록 스트레칭이 길어 다른 센서와 같은 버스에 두면 안 됨
 
 constexpr uint32_t SAMPLE_MS = 5000;       // 기본 측정 주기
@@ -51,14 +52,14 @@ DS18B20Sensor ds18b20(PIN_ONE_WIRE, DS18B20_PROBES,
 // SHT31-D: I2C-0, 주소 0x44 (ADR 미연결)
 SHT31Sensor sht31("sht31", Wire, 0x44, "air_temperature", "humidity", SAMPLE_MS);
 
-// SCD30: I2C-1, 주소 0x61 (예정)
-// SCD30Sensor scd30("scd30", Wire1, "co2", ..., SAMPLE_MS);
+// SCD30: I2C-1(전용), 주소 0x61 고정. CO2 만 보냄 (온습도는 SHT31 사용)
+SCD30Sensor scd30("scd30", Wire1, "co2", SAMPLE_MS);
 
 // 여기 등록된 순서대로 측정
 Sensor* SENSORS[] = {
   &ds18b20,
   &sht31,
-  // &scd30,
+  &scd30,
 };
 
 // =============================================================================
@@ -71,7 +72,10 @@ void setup() {
 
   Wire.begin(I2C0_SDA, I2C0_SCL);
   Wire.setTimeOut(50);                     // ms. 센서가 없을 때 오래 막히지 않게
-  // Wire1.begin(I2C1_SDA, I2C1_SCL);      // SCD30 연결 시
+  // SCD30 전용 버스: 클록 스트레칭(최대 150ms)을 기다릴 수 있게 타임아웃을 넉넉히,
+  // 클록은 SCD30 권장(최대 100kHz)보다 낮게
+  Wire1.begin(I2C1_SDA, I2C1_SCL, 50000);
+  Wire1.setTimeOut(200);
 }
 
 void loop() {
