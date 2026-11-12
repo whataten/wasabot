@@ -30,7 +30,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-import psycopg
+import pg8000.dbapi as pg   # 순수 Python 드라이버 (Windows 스마트 앱 컨트롤에 막히는 C 확장 없음)
 import serial
 
 SERVER_DIR = Path(__file__).resolve().parent.parent
@@ -59,14 +59,21 @@ def valid_range(metric: str) -> tuple[float, float]:
         return CO2_RANGE
     return (-math.inf, math.inf)
 
-INSERT_READING = """
-INSERT INTO sensor_readings (time, device_id, sensor_id, metric, value)
-VALUES (%s, %s, %s, %s, %s) ON CONFLICT DO NOTHING
-"""
-INSERT_EVENT = """
-INSERT INTO events (time, device_id, sensor_id, level, kind, message, details)
-VALUES (%s, %s, %s, %s, %s, %s, %s)
-"""
+# (머리, VALUES 한 행 자리표시자, 꼬리) — 여러 행을 한 문장으로 묶어 보냄 (insert_many)
+INSERT_READING = ("INSERT INTO sensor_readings (time, device_id, sensor_id, metric, value) VALUES ",
+                  "(%s, %s, %s, %s, %s)", " ON CONFLICT DO NOTHING")
+INSERT_EVENT = ("INSERT INTO events (time, device_id, sensor_id, level, kind, message, details) VALUES ",
+                "(%s, %s, %s, %s, %s, %s, CAST(%s AS jsonb))", "")
+DB_ERRORS = (pg.Error, OSError)   # 연결 끊김은 드라이버에 따라 OSError 로 올라오기도 함
+
+
+def insert_many(cur, stmt: tuple[str, str, str], rows: list[tuple], chunk: int = 500) -> None:
+    """한 행씩 보내면 행마다 왕복이 생기므로 chunk 단위 다중 VALUES 로 보냄."""
+    head, one, tail = stmt
+    for i in range(0, len(rows), chunk):
+        part = rows[i:i + chunk]
+        cur.execute(head + ", ".join([one] * len(part)) + tail,
+                    [v for row in part for v in row])
 
 
 def utcnow() -> datetime:
@@ -133,7 +140,7 @@ class Collector:
         self.env = env
         self.device = args.device
         self.ser: serial.SerialBase | None = None
-        self.conn: psycopg.Connection | None = None
+        self.conn: pg.Connection | None = None
         self.buffer = LocalBuffer(Path(args.buffer))
         self.readings: list[tuple] = []
         self.events: list[tuple] = []
@@ -271,29 +278,46 @@ class Collector:
         self.readings.append((utcnow(), self.device, sensor_id, metric, value))
 
     # ---------- DB
-    def db(self) -> psycopg.Connection | None:
-        if self.conn is not None and not self.conn.closed:
+    def db(self) -> pg.Connection | None:
+        if self.conn is not None:
             return self.conn
         if time.monotonic() < self.next_db_try:
             return None
         try:
-            self.conn = psycopg.connect(
+            self.conn = pg.connect(
                 host=self.args.db_host, port=self.args.db_port,
-                dbname=self.env["POSTGRES_DB"], user="collector",
-                password=self.env["COLLECTOR_PASSWORD"], connect_timeout=3)
+                database=self.env["POSTGRES_DB"], user="collector",
+                password=self.env["COLLECTOR_PASSWORD"], timeout=5)
             log.info("DB connected")
             return self.conn
-        except psycopg.Error as e:
-            log.warning("DB connect failed: %s", str(e).strip().splitlines()[0])
+        except DB_ERRORS as e:
+            log.warning("DB connect failed: %s", str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__)
             self.next_db_try = time.monotonic() + self.args.db_retry
             return None
 
+    def close_db(self) -> None:
+        if self.conn is not None:
+            try:
+                self.conn.close()
+            except Exception:
+                pass                        # 이미 끊긴 연결이면 close 도 실패할 수 있음
+            self.conn = None
+
     def write(self, conn, readings, events) -> None:
-        with conn.transaction(), conn.cursor() as cur:
+        """한 트랜잭션으로 기록. 실패하면 롤백 후 예외를 그대로 올림."""
+        cur = conn.cursor()
+        try:
             if events:
-                cur.executemany(INSERT_EVENT, events)
+                insert_many(cur, INSERT_EVENT, events)
             if readings:
-                cur.executemany(INSERT_READING, readings)
+                insert_many(cur, INSERT_READING, readings)
+            conn.commit()
+        except Exception:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            raise
 
     def flush(self) -> None:
         readings, events = self.readings, self.events
@@ -301,13 +325,14 @@ class Collector:
         conn = self.db()
         try:
             if conn is None:
-                raise psycopg.OperationalError("DB unavailable")
+                raise ConnectionError("DB unavailable")
             self.write(conn, readings, events)
             self.drain(conn)
-        except psycopg.Error as e:
+        except DB_ERRORS as e:
             if conn is not None:
-                log.warning("DB write failed: %s", str(e).strip().splitlines()[0])
-                conn.close()
+                msg = str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
+                log.warning("DB write failed: %s", msg)
+                self.close_db()
                 self.next_db_try = time.monotonic() + self.args.db_retry
             if readings or events:
                 self.buffer.put(readings, events)
@@ -379,7 +404,7 @@ def main() -> None:
 
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)-7s %(message)s", datefmt="%H:%M:%S")
-    logging.getLogger("psycopg").setLevel(logging.ERROR)
+    logging.getLogger("pg8000").setLevel(logging.ERROR)
 
     c = Collector(args, load_env())
 

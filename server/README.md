@@ -131,5 +131,8 @@ B,<fw_version>                     부팅      B,0.2.0
 DB: `localhost:5432/wasabot` (외부 노출 없음, 127.0.0.1에만 바인딩)
 
 ## 주의
+- DB 드라이버는 순수 Python 인 `pg8000` 을 씀. `psycopg[binary]` 같은 C 확장 패키지는 Windows 11
+  스마트 앱 컨트롤(켜짐 상태)이 `.pyd` 를 차단해 `애플리케이션 제어 정책에서 이 파일을 차단했습니다` 오류가 남.
+  새 Python 패키지를 추가할 때도 C 확장이 없는지 확인할 것.
 - `db/init/*` 는 **볼륨이 비어 있을 때만** 실행됨. 스키마를 고치면 `down -v` 후 재기동.
 - DB 파일은 Docker named volume에 저장됨 (OneDrive 동기화 대상 아님).

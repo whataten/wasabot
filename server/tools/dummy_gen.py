@@ -28,15 +28,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-import psycopg
+import pg8000.dbapi as pg   # 순수 Python 드라이버 (Windows 스마트 앱 컨트롤에 막히는 C 확장 없음)
 
 SERVER_DIR = Path(__file__).resolve().parent.parent
-
-INSERT_SQL = """
-INSERT INTO sensor_readings (time, device_id, sensor_id, metric, value)
-VALUES (%s, %s, %s, %s, %s)
-ON CONFLICT DO NOTHING
-"""
+DB_ERRORS = (pg.Error, OSError)
 
 
 # ---------------------------------------------------------------- 신호 모델
@@ -96,27 +91,62 @@ def load_env() -> dict[str, str]:
     return env
 
 
-def connect(env: dict[str, str], admin: bool = False, autocommit: bool = False):
-    user, pw = ((env["POSTGRES_USER"], env["POSTGRES_PASSWORD"]) if admin
-                else ("collector", env["COLLECTOR_PASSWORD"]))
-    return psycopg.connect(host="127.0.0.1", port=5432, dbname=env["POSTGRES_DB"],
-                           user=user, password=pw, autocommit=autocommit,
-                           connect_timeout=5)
+class DB:
+    """pg8000 연결 래퍼. with 블록을 정상 종료하면 commit, 예외면 rollback 후 닫음."""
+
+    def __init__(self, env: dict[str, str], admin: bool = False, autocommit: bool = False):
+        user, pw = ((env["POSTGRES_USER"], env["POSTGRES_PASSWORD"]) if admin
+                    else ("collector", env["COLLECTOR_PASSWORD"]))
+        self.conn = pg.connect(host="127.0.0.1", port=5432, database=env["POSTGRES_DB"],
+                               user=user, password=pw, timeout=10)
+        self.conn.autocommit = autocommit
+
+    def execute(self, sql: str, params=()):
+        cur = self.conn.cursor()
+        cur.execute(sql, params)
+        return cur
+
+    def insert_readings(self, rows: list[tuple], chunk: int = 500) -> None:
+        # 한 행씩 보내면 행마다 왕복이 생기므로 다중 VALUES 로 묶음
+        for i in range(0, len(rows), chunk):
+            part = rows[i:i + chunk]
+            self.execute(
+                "INSERT INTO sensor_readings (time, device_id, sensor_id, metric, value) VALUES "
+                + ", ".join(["(%s, %s, %s, %s, %s)"] * len(part)) + " ON CONFLICT DO NOTHING",
+                [v for row in part for v in row])
+
+    def close(self) -> None:
+        try:
+            self.conn.close()
+        except Exception:
+            pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, *_):
+        if not self.conn.autocommit:
+            (self.conn.rollback if exc_type else self.conn.commit)()
+        self.close()
 
 
-def log_event(conn, device: str, kind: str, message: str, level: str = "info",
+def connect(env: dict[str, str], admin: bool = False, autocommit: bool = False) -> DB:
+    return DB(env, admin=admin, autocommit=autocommit)
+
+
+def log_event(db: DB, device: str, kind: str, message: str, level: str = "info",
               details: str | None = None) -> None:
-    conn.execute(
+    db.execute(
         "INSERT INTO events (device_id, level, kind, message, details) "
-        "VALUES (%s, %s, %s, %s, %s)",
+        "VALUES (%s, %s, %s, %s, CAST(%s AS jsonb))",
         (device, level, kind, message, details))
 
 
 def refresh_cagg(env, start: datetime, end: datetime) -> None:
-    """정책은 최근 1일만 갱신하므로, 과거 구간 백필 후엔 직접 갱신해야 집계에 반영됨."""
-    with connect(env, admin=True, autocommit=True) as conn:
-        conn.execute("CALL refresh_continuous_aggregate('readings_5m', %s, %s)",
-                     (start, end))
+    """정책은 최근 7일만 갱신하므로, 과거 구간 백필 후엔 직접 갱신해야 집계에 반영됨."""
+    with connect(env, admin=True, autocommit=True) as db:
+        db.execute("CALL refresh_continuous_aggregate('readings_5m', "
+                   "CAST(%s AS timestamptz), CAST(%s AS timestamptz))", (start, end))
 
 
 # ---------------------------------------------------------------- 명령
@@ -133,20 +163,19 @@ def cmd_backfill(args, env) -> None:
 
     t0 = time.monotonic()
     rows: list[tuple] = []
-    with connect(env) as conn:
-        with conn.cursor() as cur:
-            t = start
-            while t < end:
-                for c in chans:
-                    rows.append((t, args.device, c.sensor_id, c.metric,
-                                 c.sample(t, rng, args.interval)))
-                t += step
-                if len(rows) >= 5000:
-                    cur.executemany(INSERT_SQL, rows)
-                    rows.clear()
-            if rows:
-                cur.executemany(INSERT_SQL, rows)
-        log_event(conn, args.device, "backfill",
+    with connect(env) as db:
+        t = start
+        while t < end:
+            for c in chans:
+                rows.append((t, args.device, c.sensor_id, c.metric,
+                             c.sample(t, rng, args.interval)))
+            t += step
+            if len(rows) >= 5000:
+                db.insert_readings(rows)
+                rows.clear()
+        if rows:
+            db.insert_readings(rows)
+        log_event(db, args.device, "backfill",
                   f"dummy backfill {args.days}d @ {args.interval}s")
     print(f"inserted in {time.monotonic() - t0:.1f}s, refreshing readings_5m ...")
     refresh_cagg(env, start - timedelta(minutes=5), end)
@@ -185,36 +214,37 @@ def cmd_live(args, env) -> None:
                 rows.append((now, args.device, c.sensor_id, c.metric, v))
 
             try:
-                if conn is None or conn.closed:
+                if conn is None:
                     conn = connect(env, autocommit=True)
                     log_event(conn, args.device, "boot", "dummy generator started",
                               details=None if not args.fault else
                               f'{{"fault": "{args.fault}", "metric": "{args.fault_metric}"}}')
-                with conn.cursor() as cur:
-                    cur.executemany(INSERT_SQL, rows)
+                conn.insert_readings(rows)
                 summary = "  ".join(f"{r[3]}={r[4]:g}" for r in rows)
                 print(f"{now.astimezone():%H:%M:%S}  {summary}", flush=True)
-            except psycopg.OperationalError as e:
+            except DB_ERRORS as e:
                 # DB 장애 시 이번 tick 은 버리고 다음 tick 에 재접속 (버퍼링은 수집기 담당)
-                print(f"{now.astimezone():%H:%M:%S}  DB error: {e}".strip(), flush=True)
+                print(f"{now.astimezone():%H:%M:%S}  DB error: {e or type(e).__name__}", flush=True)
+                if conn is not None:
+                    conn.close()
                 conn = None
 
             time.sleep(max(0.0, args.interval - (time.monotonic() - tick)))
     except KeyboardInterrupt:
         print("\nstopped")
     finally:
-        if conn is not None and not conn.closed:
+        if conn is not None:
             conn.close()
 
 
 def cmd_purge(args, env) -> None:
-    with connect(env, admin=True, autocommit=True) as conn:
-        span = conn.execute(
+    with connect(env, admin=True, autocommit=True) as db:
+        span = db.execute(
             "SELECT min(time), max(time), count(*) FROM sensor_readings WHERE device_id = %s",
             (args.device,)).fetchone()
-        n_ev = conn.execute("DELETE FROM events WHERE device_id = %s",
-                            (args.device,)).rowcount
-        conn.execute("DELETE FROM sensor_readings WHERE device_id = %s", (args.device,))
+        n_ev = db.execute("DELETE FROM events WHERE device_id = %s",
+                          (args.device,)).rowcount
+        db.execute("DELETE FROM sensor_readings WHERE device_id = %s", (args.device,))
     print(f"deleted {span[2]} readings, {n_ev} events (device={args.device})")
     if span[2]:
         refresh_cagg(env, span[0] - timedelta(minutes=5), span[1] + timedelta(minutes=5))
