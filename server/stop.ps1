@@ -9,8 +9,7 @@ param(
 # 실패는 $LASTEXITCODE 로 직접 판단 (5.1 에서 Stop + 2>$null 조합은 정상 stderr 도 예외로 만듦)
 $ErrorActionPreference = "Continue"
 Set-Location $PSScriptRoot
-
-function Step($msg) { Write-Host "`n==> $msg" -ForegroundColor Cyan }
+. (Join-Path $PSScriptRoot "_common.ps1")
 
 # ---------------------------------------------------------------- 수집기
 Step "수집기 종료"
@@ -41,12 +40,7 @@ if (-not $procs) {
 if ($KeepDocker) { Write-Host "`n컨테이너는 유지 (-KeepDocker)"; exit 0 }
 
 # ---------------------------------------------------------------- Docker
-if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
-    $bin = Join-Path $env:LOCALAPPDATA "Programs\DockerDesktop\resources\bin"
-    if (Test-Path (Join-Path $bin "docker.exe")) { $env:Path = "$bin;$env:Path" }
-}
-docker info --format "{{.ServerVersion}}" 2>$null | Out-Null
-if ($LASTEXITCODE -ne 0) { Write-Host "`nDocker 엔진이 꺼져 있음 — 컨테이너도 이미 꺼진 상태"; exit 0 }
+if (-not (Use-DockerCli) -or -not (Test-DockerEngine)) { Write-Host "`nDocker 엔진이 꺼져 있음 — 컨테이너도 이미 꺼진 상태"; exit 0 }
 
 Step "컨테이너 종료 (데이터 유지)"
 docker compose down

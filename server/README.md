@@ -1,18 +1,20 @@
 # 데이터 서버 (TimescaleDB + Grafana)
 
-## 최초 1회
-1. Docker Desktop 설치 (WSL 2 backend), 재부팅
-2. `.env.example` → `.env` 복사 후 비밀번호 변경 (이미 있으면 생략)
+처음 설치하는 방법은 저장소 맨 위 [README](../README.md) 참고. 이 문서는 운영·개발 상세.
 
 ## 시작 / 종료 (평소에는 이것만)
 `server/` 에서 실행. 탐색기에서 `start.cmd` / `stop.cmd` 더블클릭도 가능.
 ```powershell
-.\start.ps1                 # Docker 엔진 확인(꺼져 있으면 실행) → 컨테이너 3개 → DB healthy 대기 → 수집기
-.\start.ps1 -Port COM4      # 포트 지정 (기본 COM3, device esp32-a)
+.\start.ps1                 # 전체 시작 (아래 순서)
+.\start.ps1 -Port COM4      # ESP32 포트 직접 지정 (기본: 자동 탐색, device esp32-a)
 .\start.ps1 -NoCollector    # 컨테이너만
+.\start.ps1 -CheckOnly      # 준비 상태만 점검 (아무것도 켜지 않음)
 .\stop.ps1                  # 수집기 정상 종료(남은 데이터 저장) → docker compose down
 .\stop.ps1 -KeepDocker      # 수집기만 종료 (펌웨어 업로드 전 등)
 ```
+start 순서: Docker 엔진(꺼져 있으면 실행) → `.env`(없으면 생성·필수값 검사) → `.venv`(없거나 다른 PC 것이면 생성·패키지 설치)
+→ ESP32 포트 탐색(CH9102 등 USB 칩 ID) → 컨테이너 3개 → DB healthy → Tailscale 주소 확인(처음이면 `GRAFANA_ROOT_URL` 자동 설정)
+→ Grafana 계정 동기화 → 수집기. 공통 함수는 `_common.ps1`.
 - 수집기는 start 창에서 실행됨. 그 창에서 Ctrl+C 하면 수집기만 꺼지고 컨테이너는 유지
 - stop 은 `collector/stop.flag` 를 만들어 수집기가 스스로 종료하게 함 (Windows 는 다른 창에 Ctrl+C 를 보낼 수 없음).
   20초 안에 안 끝나면 강제 종료
@@ -42,10 +44,8 @@ Grafana: http://localhost:3000 (admin / `.env`의 `GRAFANA_ADMIN_PASSWORD`)
 
 ## 더미 데이터 생성기
 센서 없이 파이프라인을 검증할 때 씀. `device_id = 'dummy'`로 기록되므로 실제 데이터와 섞이지 않음.
+`.venv` 는 start 가 만들어 둠 (`.\start.ps1 -CheckOnly` 로는 만들지 않으니 한 번은 start 실행).
 ```bash
-python -m venv .venv
-.venv/Scripts/python -m pip install -r requirements.txt
-
 .venv/Scripts/python tools/dummy_gen.py backfill --days 3          # 과거 3일치
 .venv/Scripts/python tools/dummy_gen.py live                        # 10초마다 실시간
 .venv/Scripts/python tools/dummy_gen.py live --fault stuck          # 장애 주입: stuck|high|low|dropout
@@ -92,18 +92,19 @@ B,<fw_version>                     부팅      B,0.2.0
 
 | 규칙 | 조건 | 비고 |
 |---|---|---|
-| 온도 범위 이탈 | `*_temp` 최근값 < 0℃ 또는 > 40℃ | 1분 지속 시 발송 |
+| 온도 범위 이탈 | `*_temperature` 최근값 < 0℃ 또는 > 40℃ | 1분 지속 시 발송 |
 | 센서 값 고정 | 구간 내 max − min = 0 | 수온 60분, 그 외 10분 |
 | 데이터 결측 | 마지막 수신 후 2분 초과 | 최근 1시간 안에 들어온 시계열만 |
 
-- Discord: `.env` 의 `DISCORD_WEBHOOK_URL` 에 웹후크 URL 을 넣고 `docker compose up -d grafana`
+- Discord: `.env` 의 `DISCORD_WEBHOOK_URL` 에 웹후크 URL 을 넣고 stop → start (또는 `docker compose up -d grafana`)
   (형식은 `alerting/notify.yml` 의 템플릿, 같은 장치·규칙은 한 메시지로 묶임)
 - 테스트: `tools/dummy_gen.py --device dummy-x live --fault high` 등 → 1~2분 뒤 발송.
   끝나면 `--device dummy-x purge`
 
 ## 원격 접속 (Tailscale)
-`docker compose up -d` 하면 tailscale 컨테이너가 tailnet 에 `wasabot` 장치로 참가해
-**https://wasabot.tail4c292a.ts.net** → Grafana 로 연결함. `stop`/`down` 하면 같이 닫힘.
+`docker compose up -d` 하면 tailscale 컨테이너가 tailnet 에 `TS_HOSTNAME`(기본 `wasabot`) 장치로 참가해
+**https://<TS_HOSTNAME>.<tailnet 이름>.ts.net** → Grafana 로 연결함. `stop`/`down` 하면 같이 닫힘.
+실제 주소는 start 가 출력하고, 처음이면 `.env` 의 `GRAFANA_ROOT_URL` 에 자동으로 적음.
 - tailnet 에 초대된 기기(Tailscale 앱 로그인)에서만 접속 가능. funnel(인터넷 공개)은 꺼 둠
 - Grafana 만 전달하고 DB(5432)는 전달하지 않음
 - 모든 컨테이너 `restart: "no"` → PC 재부팅 후 자동으로 켜지지 않음 (`docker compose up -d` 필요)
@@ -112,10 +113,12 @@ B,<fw_version>                     부팅      B,0.2.0
 1. Tailscale 관리 콘솔 DNS 에서 MagicDNS, HTTPS Certificates 켜기
 2. Settings → Keys 에서 auth key 발급 (Reusable·Ephemeral 끔) → `.env` 의 `TS_AUTHKEY`
    - 링크 로그인은 컨테이너가 60초만 기다리고 종료되므로 auth key 를 쓸 것
-3. `docker compose up -d` → Machines 에서 `wasabot` 의 Disable key expiry
-4. 인증 상태는 `tailscale-state` 볼륨에 저장됨. `down -v` 하면 지워지므로 1~3 다시 필요
+3. 같은 tailnet 에 서버가 이미 있으면 `TS_HOSTNAME` 을 다르게 (예: `wasabot-b`). 같은 이름이면 `wasabot-1` 처럼 바뀜
+4. start → Machines 에서 새 장치의 Disable key expiry
+5. 인증 상태는 `tailscale-state` 볼륨에 저장됨. `down -v` 하면 지워지므로 2~4 다시 필요
+6. `GRAFANA_ROOT_URL` 이 실제 주소와 다르면 start 가 경고함 (tailnet 이름을 바꾼 경우 등) → `.env` 수정
 
-팀 공유 조회 계정: `.venv/Scripts/python tools/grafana_setup.py`
+팀 공유 조회 계정: start 가 매번 실행 (직접 실행: `.venv/Scripts/python tools/grafana_setup.py`)
 - `.env` 의 `GRAFANA_VIEWER_USER` / `GRAFANA_VIEWER_PASSWORD` 로 Viewer 계정 생성 (없으면 비밀번호 자동 생성)
 - 로그인하면 홈으로 '와사비 계측' 대시보드가 바로 열림
 - 대시보드 조회만 가능. 대시보드·알림·사용자 수정 불가 (데이터소스 설정은 보이지만 비밀번호는 안 보임)

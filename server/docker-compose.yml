@@ -44,24 +44,27 @@ services:
       # provisioning 파일에서 참조
       POSTGRES_DB: ${POSTGRES_DB}
       GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD}
-      DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL}
+      # 비어 있으면 Grafana 가 알림 설정을 못 읽어 시작 자체가 실패하므로 연결되지 않는 주소로 대체
+      # (알림만 발송 안 되고 나머지는 정상. start.ps1 이 미설정 경고를 출력)
+      DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-http://127.0.0.1:9/discord-webhook-not-set}
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
       - grafana-data:/var/lib/grafana
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
 
-  # 원격 접속: tailnet 에 'wasabot' 장치로 참가해 HTTPS 443 → grafana:3000 만 전달.
+  # 원격 접속: tailnet 에 TS_HOSTNAME(기본 wasabot) 장치로 참가해 HTTPS 443 → grafana:3000 만 전달.
   # 서버와 함께 켜지고 꺼짐. DB(5432)는 전달하지 않음.
+  # 접속 주소 = https://<TS_HOSTNAME>.<tailnet 이름>.ts.net (start.ps1 이 확인해서 출력)
   tailscale:
     image: tailscale/tailscale:stable
-    hostname: wasabot
+    hostname: ${TS_HOSTNAME:-wasabot}
     restart: "no"
     depends_on:
       - grafana
     environment:
-      TS_HOSTNAME: wasabot
-      TS_AUTHKEY: ${TS_AUTHKEY:-}          # 비워 두면 로그에 나오는 로그인 링크로 1회 인증
+      TS_HOSTNAME: ${TS_HOSTNAME:-wasabot}
+      TS_AUTHKEY: ${TS_AUTHKEY:-}          # 처음 1회 로그인용 (링크 로그인은 60초 제한이라 auth key 권장)
       TS_STATE_DIR: /var/lib/tailscale     # 인증 상태 유지 (재시작해도 재로그인 불필요)
       TS_USERSPACE: "true"                 # 커널 TUN 없이 동작 (Docker Desktop 호환)
       TS_SERVE_CONFIG: /config/serve.json
